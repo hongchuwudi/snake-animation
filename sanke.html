@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>贪吃蛇动画</title>
+    <style>
+        .snake-animation-container {
+            padding: 10px;
+            background-color: #fff;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(31, 1fr);
+            grid-template-rows: repeat(13, 1fr);
+            gap: 1px;
+            width: 100%;
+            aspect-ratio: 31 / 13;
+        }
+
+        .grid-cell {
+            border-radius: 2px;
+            transition: all 0.2s ease;
+            background-color: #f0f0f0;
+        }
+
+        .grid-cell.head {
+            box-shadow: 0 0 0 2px #000, 0 0 5px 3px rgba(255, 255, 255, 0.7);
+            z-index: 2;
+            transform: scale(1.05);
+        }
+
+        .grid-cell.body {
+            box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
+            z-index: 1;
+        }
+
+        .grid-cell.food {
+            box-shadow: 0 0 0 2px #000, 0 0 8px 4px rgba(85, 255, 0, 0.5);
+            animation: pulse 1s infinite alternate;
+            z-index: 3;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(1.1); opacity: 0.8; }
+        }
+
+        @keyframes raindrop {
+            0% { opacity: 0.3; }
+            50% { opacity: 0.8; }
+            100% { opacity: 0.3; }
+        }
+    </style>
+</head>
+<body>
+    <div class="snake-animation-container">
+        <div class="grid-container" id="gridContainer"></div>
+    </div>
+    <script>
+        // 网格配置
+        const rows = 13;
+        const cols = 31;
+        let grid = [];
+        let snake = [];
+        let food = { row: 0, col: 0 };
+        let direction = 'right';
+        let animationInterval = null;
+        let mode = 'rain-show';
+        let rainShowInterval = null;
+        let rainShowTimeout = null;
+        let showSpeed = 70;
+        let rainDrops = [];
+
+        const vibrantColors = [
+            '#FF5252', '#FF4081', '#E040FB', '#7C4DFF',
+            '#536DFE', '#448AFF', '#40C4FF', '#18FFFF',
+            '#64FFDA', '#69F0AE', '#B2FF59', '#EEFF41',
+            '#FFFF00', '#FFD740', '#FFAB40', '#FF6E40'
+        ];
+
+        const snakeColorThemes = [
+            { head: '#1890ff', body: '#69c0ff' },
+            { head: '#FF5252', body: '#FF8A80' },
+            { head: '#69F0AE', body: '#B9F6CA' },
+            { head: '#FFD740', body: '#FFE57F' },
+            { head: '#E040FB', body: '#EA80FC' },
+            { head: '#FF6E40', body: '#FF9E80' },
+            { head: '#00BFA5', body: '#1DE9B6' },
+            { head: '#FF4081', body: '#FF80AB' },
+            { head: '#7C4DFF', body: '#B388FF' },
+            { head: '#448AFF', body: '#82B1FF' },
+            { head: '#FFC107', body: '#FFD54F' },
+            { head: '#00E5FF', body: '#18FFFF' },
+            { head: '#76FF03', body: '#B2FF59' },
+            { head: '#FF1744', body: '#FF5252' },
+            { head: '#F50057', body: '#FF4081' },
+            { head: '#651FFF', body: '#7C4DFF' },
+            { head: '#64B5F6', body: '#90CAF9' },
+            { head: '#4DB6AC', body: '#80CBC4' },
+            { head: '#FFB74D', body: '#FFCC80' },
+            { head: '#9575CD', body: '#B39DDB' },
+            { head: '#F06292', body: '#F48FB1' },
+            { head: '#1565C0', body: '#1976D2' },
+            { head: '#C62828', body: '#D32F2F' },
+            { head: '#2E7D32', body: '#388E3C' },
+            { head: '#F9A825', body: '#FBC02D' },
+            { head: '#6A1B9A', body: '#7B1FA2' },
+            { head: '#00B0FF', body: '#40C4FF' },
+            { head: '#FF3D00', body: '#FF6E40' },
+            { head: '#00C853', body: '#00E676' },
+            { head: '#AA00FF', body: '#D500F9' },
+            { head: '#FFAB00', body: '#FFD600' },
+            { head: '#FF4081', body: '#E040FB' },
+            { head: '#00BFA5', body: '#00E5FF' },
+            { head: '#FF6D00', body: '#FFAB00' },
+            { head: '#304FFE', body: '#3D5AFE' },
+            { head: '#C51162', body: '#F50057' }
+        ];
+
+        let currentColorIndex = 0;
+        let snakeColors = { ...snakeColorThemes[0] };
+
+        // 初始化网格
+        function initializeGrid() {
+            const gridContainer = document.getElementById('gridContainer');
+            gridContainer.innerHTML = '';
+            grid = [];
+
+            for (let row = 0; row < rows; row++) {
+                for (let col = 0; col < cols; col++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'grid-cell';
+                    gridContainer.appendChild(cell);
+                    grid.push({
+                        element: cell,
+                        row,
+                        col,
+                        type: 'empty',
+                        rainLight: false,
+                        rainColor: null,
+                        rainOpacity: 1
+                    });
+                }
+            }
+        }
+
+        // 更新网格状态
+        function updateGrid() {
+            grid.forEach(cell => {
+                cell.element.className = 'grid-cell';
+                
+                if (cell.rainLight && cell.rainColor) {
+                    cell.element.style.backgroundColor = cell.rainColor;
+                    cell.element.style.opacity = cell.rainOpacity;
+                } else {
+                    cell.element.style.opacity = 1;
+                    switch (cell.type) {
+                        case 'head':
+                            cell.element.classList.add('head');
+                            cell.element.style.backgroundColor = snakeColors.head;
+                            break;
+                        case 'body':
+                            cell.element.classList.add('body');
+                            cell.element.style.backgroundColor = snakeColors.body;
+                            break;
+                        case 'food':
+                            cell.element.classList.add('food');
+                            cell.element.style.backgroundColor = '#4fb80d';
+                            break;
+                        default:
+                            cell.element.style.backgroundColor = '#f0f0f0';
+                    }
+                }
+            });
+        }
+
+        // 自动寻路算法
+        function findPathToFood() {
+            const head = snake[0];
+            const queue = [{ ...head, path: [] }];
+            const visited = new Set();
+            visited.add(`${head.row},${head.col}`);
+
+            while (queue.length > 0) {
+                const current = queue.shift();
+
+                if (current.row === food.row && current.col === food.col) {
+                    return current.path;
+                }
+
+                const directions = [
+                    { row: -1, col: 0, dir: 'up' },
+                    { row: 1, col: 0, dir: 'down' },
+                    { row: 0, col: -1, dir: 'left' },
+                    { row: 0, col: 1, dir: 'right' }
+                ];
+
+                for (const dir of directions) {
+                    const newRow = (current.row + dir.row + rows) % rows;
+                    const newCol = (current.col + dir.col + cols) % cols;
+                    const key = `${newRow},${newCol}`;
+
+                    if (!visited.has(key) && !isSnakeBody(newRow, newCol, true)) {
+                        visited.add(key);
+                        queue.push({
+                            row: newRow,
+                            col: newCol,
+                            path: [...current.path, dir.dir]
+                        });
+                    }
+                }
+            }
+
+            return getSafeDirection();
+        }
+
+        // 检查是否是蛇身
+        function isSnakeBody(row, col, excludeTail = false) {
+            const endIndex = excludeTail ? snake.length - 1 : snake.length;
+            return snake.slice(0, endIndex).some(segment =>
+                segment.row === row && segment.col === col
+            );
+        }
+
+        // 获取安全移动方向
+        function getSafeDirection() {
+            const head = snake[0];
+            const directions = [
+                { row: -1, col: 0, dir: 'up' },
+                { row: 1, col: 0, dir: 'down' },
+                { row: 0, col: -1, dir: 'left' },
+                { row: 0, col: 1, dir: 'right' }
+            ];
+
+            const safeDirections = directions.filter(dir => {
+                const newRow = (head.row + dir.row + rows) % rows;
+                const newCol = (head.col + dir.col + cols) % cols;
+                return !isSnakeBody(newRow, newCol, true);
+            });
+
+            if (safeDirections.length > 0) {
+                const currentDir = safeDirections.find(d => d.dir === direction);
+                if (currentDir) {
+                    return [direction];
+                }
+                return [safeDirections[Math.floor(Math.random() * safeDirections.length)].dir];
+            }
+
+            return [direction];
+        }
+
+        // 移动蛇
+        function moveSnake() {
+            const path = findPathToFood();
+            if (path && path.length > 0) {
+                direction = path[0];
+            }
+
+            const head = { ...snake[0] };
+            switch (direction) {
+                case 'up': head.row = (head.row - 1 + rows) % rows; break;
+                case 'down': head.row = (head.row + 1) % rows; break;
+                case 'left': head.col = (head.col - 1 + cols) % cols; break;
+                case 'right': head.col = (head.col + 1) % cols; break;
+            }
+
+            const ateFood = head.row === food.row && head.col === food.col;
+            snake.unshift(head);
+            if (!ateFood) {
+                snake.pop();
+            } else {
+                changeSnakeColor();
+                generateFood();
+            }
+
+            updateGridState();
+        }
+
+        // 更新网格状态
+        function updateGridState() {
+            grid.forEach(cell => {
+                cell.type = 'empty';
+                cell.rainLight = false;
+                cell.rainColor = null;
+            });
+
+            const foodIndex = food.row * cols + food.col;
+            if (grid[foodIndex]) {
+                grid[foodIndex].type = 'food';
+            }
+
+            snake.forEach((segment, index) => {
+                const segmentIndex = segment.row * cols + segment.col;
+                if (grid[segmentIndex]) {
+                    grid[segmentIndex].type = index === 0 ? 'head' : 'body';
+                }
+            });
+
+            updateGrid();
+        }
+
+        // 生成食物
+        function generateFood() {
+            let newFood;
+            do {
+                newFood = {
+                    row: Math.floor(Math.random() * rows),
+                    col: Math.floor(Math.random() * cols)
+                };
+            } while (snake.some(segment => segment.row === newFood.row && segment.col === newFood.col));
+
+            food = newFood;
+        }
+
+        // 开始下雨灯效
+        function startRainShow() {
+            let startTime = Date.now();
+            const duration = 3000;
+            mode = 'rain-show';
+            rainDrops = [];
+
+            if (rainShowInterval) clearInterval(rainShowInterval);
+
+            rainShowInterval = setInterval(() => {
+                const elapsed = Date.now() - startTime;
+                const progress = elapsed / duration;
+
+                if (elapsed >= duration) {
+                    clearInterval(rainShowInterval);
+                    rainShowInterval = null;
+                    mode = 'pause';
+                    rainDrops = [];
+
+                    grid.forEach(cell => {
+                        cell.rainLight = false;
+                        cell.rainColor = null;
+                    });
+                    updateGrid();
+
+                    rainShowTimeout = setTimeout(() => {
+                        mode = 'snake-game';
+                        initializeSnake();
+                        generateFood();
+                        updateGridState();
+                        startAnimation();
+                    }, 100);
+                    return;
+                }
+
+                grid.forEach(cell => {
+                    cell.rainLight = false;
+                    cell.rainColor = null;
+                });
+
+                const intensity = 6 + progress * 8;
+                if (Math.random() < intensity * 0.3) {
+                    createNewRainDrop();
+                }
+
+                updateRainDrops();
+                updateGrid();
+            }, 30);
+        }
+
+        // 创建新雨滴
+        function createNewRainDrop() {
+            const edgeType = Math.floor(Math.random() * 4);
+            const color = vibrantColors[Math.floor(Math.random() * vibrantColors.length)];
+
+            let rainDrop = {
+                id: Date.now() + Math.random(),
+                color: color,
+                progress: 0,
+                speed: 0.03 + Math.random() * 0.02,
+                length: 3 + Math.floor(Math.random() * 3)
+            };
+
+            switch (edgeType) {
+                case 0:
+                    rainDrop.startCol = Math.floor(Math.random() * cols);
+                    rainDrop.direction = 'down';
+                    rainDrop.row = 0;
+                    break;
+                case 1:
+                    rainDrop.startCol = Math.floor(Math.random() * cols);
+                    rainDrop.direction = 'up';
+                    rainDrop.row = rows - 1;
+                    break;
+                case 2:
+                    rainDrop.startRow = Math.floor(Math.random() * rows);
+                    rainDrop.direction = 'right';
+                    rainDrop.col = 0;
+                    break;
+                case 3:
+                    rainDrop.startRow = Math.floor(Math.random() * rows);
+                    rainDrop.direction = 'left';
+                    rainDrop.col = cols - 1;
+                    break;
+            }
+
+            rainDrops.push(rainDrop);
+        }
+
+        // 更新雨滴位置
+        function updateRainDrops() {
+            const updatedDrops = [];
+            rainDrops.forEach(drop => {
+                drop.progress += drop.speed;
+                if (drop.progress > 1) return;
+                updatedDrops.push(drop);
+                renderRainDrop(drop);
+            });
+            rainDrops = updatedDrops;
+        }
+
+        // 渲染单个雨滴
+        function renderRainDrop(drop) {
+            switch (drop.direction) {
+                case 'down':
+                    for (let i = 0; i < drop.length; i++) {
+                        const row = Math.floor(drop.row + drop.progress * (rows - 1) - i);
+                        if (row >= 0 && row < rows) {
+                            const cellIndex = row * cols + drop.startCol;
+                            if (grid[cellIndex]) {
+                                grid[cellIndex].rainLight = true;
+                                grid[cellIndex].rainColor = drop.color;
+                                grid[cellIndex].rainOpacity = 1 - (i * 0.3);
+                            }
+                        }
+                    }
+                    break;
+                case 'up':
+                    for (let i = 0; i < drop.length; i++) {
+                        const row = Math.floor(drop.row - drop.progress * (rows - 1) + i);
+                        if (row >= 0 && row < rows) {
+                            const cellIndex = row * cols + drop.startCol;
+                            if (grid[cellIndex]) {
+                                grid[cellIndex].rainLight = true;
+                                grid[cellIndex].rainColor = drop.color;
+                                grid[cellIndex].rainOpacity = 1 - (i * 0.3);
+                            }
+                        }
+                    }
+                    break;
+                case 'right':
+                    for (let i = 0; i < drop.length; i++) {
+                        const col = Math.floor(drop.col + drop.progress * (cols - 1) - i);
+                        if (col >= 0 && col < cols) {
+                            const cellIndex = drop.startRow * cols + col;
+                            if (grid[cellIndex]) {
+                                grid[cellIndex].rainLight = true;
+                                grid[cellIndex].rainColor = drop.color;
+                                grid[cellIndex].rainOpacity = 1 - (i * 0.3);
+                            }
+                        }
+                    }
+                    break;
+                case 'left':
+                    for (let i = 0; i < drop.length; i++) {
+                        const col = Math.floor(drop.col - drop.progress * (cols - 1) + i);
+                        if (col >= 0 && col < cols) {
+                            const cellIndex = drop.startRow * cols + col;
+                            if (grid[cellIndex]) {
+                                grid[cellIndex].rainLight = true;
+                                grid[cellIndex].rainColor = drop.color;
+                                grid[cellIndex].rainOpacity = 1 - (i * 0.3);
+                            }
+                        }
+                    }
+                    break;
+            }
+        }
+
+        // 变换蛇的颜色
+        function changeSnakeColor() {
+            let newIndex;
+            do {
+                newIndex = Math.floor(Math.random() * snakeColorThemes.length);
+            } while (newIndex === currentColorIndex && snakeColorThemes.length > 1);
+
+            currentColorIndex = newIndex;
+            snakeColors = { ...snakeColorThemes[currentColorIndex] };
+        }
+
+        // 初始化蛇
+        function initializeSnake() {
+            const startCol = Math.floor(cols / 2) - 5;
+            const startRow = Math.floor(rows / 2);
+            snake = [];
+
+            for (let i = 0; i < 10; i++) {
+                snake.push({ row: startRow, col: startCol + i });
+            }
+
+            direction = 'right';
+            currentColorIndex = 0;
+            snakeColors = { ...snakeColorThemes[0] };
+        }
+
+        // 启动动画
+        function startAnimation() {
+            if (animationInterval) clearInterval(animationInterval);
+            animationInterval = setInterval(moveSnake, showSpeed);
+        }
+
+        // 停止动画
+        function stopAnimation() {
+            if (animationInterval) {
+                clearInterval(animationInterval);
+                animationInterval = null;
+            }
+        }
+
+        // 重新开始动画循环
+        function restartAnimation() {
+            stopAnimation();
+            if (rainShowInterval) {
+                clearInterval(rainShowInterval);
+                rainShowInterval = null;
+            }
+            if (rainShowTimeout) clearTimeout(rainShowTimeout);
+            currentColorIndex = 0;
+            snakeColors = { ...snakeColorThemes[0] };
+            mode = 'rain-show';
+            startRainShow();
+        }
+
+        // 页面加载初始化
+        window.addEventListener('DOMContentLoaded', () => {
+            initializeGrid();
+            startRainShow();
+        });
+
+        // 页面卸载清理
+        window.addEventListener('beforeunload', () => {
+            stopAnimation();
+            if (rainShowInterval) {
+                clearInterval(rainShowInterval);
+            }
+            if (rainShowTimeout) clearTimeout(rainShowTimeout);
+        });
+    </script>
+</body>
+</html>
